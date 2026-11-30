@@ -16,6 +16,8 @@ class DatabaseSeeder extends Seeder
     public const EMPLOYEE_PERMISSIONS = [
         'ViewAny:Product', 'View:Product',
         'ViewAny:Stock', 'View:Stock', 'Create:Stock', 'Update:Stock',
+        'ViewAny:Sale', 'View:Sale', 'Create:Sale',
+        'ViewAny:Customer', 'View:Customer', 'Create:Customer', 'Update:Customer',
     ];
 
     public function run(): void
@@ -58,7 +60,7 @@ class DatabaseSeeder extends Seeder
             }
 
             foreach ($products as $product) {
-                Stock::updateOrCreate(
+                Stock::firstOrCreate(
                     ['shop_id' => $shop->id, 'product_id' => $product->id],
                     ['quantity' => rand(0, 15)],
                 );
