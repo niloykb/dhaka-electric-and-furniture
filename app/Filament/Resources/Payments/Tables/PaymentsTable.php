@@ -33,7 +33,11 @@ class PaymentsTable
                     ->schema([DatePicker::make('from')->default(today()), DatePicker::make('until')])
                     ->query(fn (Builder $query, array $data) => $query
                         ->when($data['from'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '>=', $d))
-                        ->when($data['until'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '<=', $d))),
+                        ->when($data['until'] ?? null, fn ($q, $d) => $q->whereDate('created_at', '<=', $d)))
+                    ->indicateUsing(fn (array $data) => array_filter([
+                        filled($data['from'] ?? null) ? 'From '.\Carbon\Carbon::parse($data['from'])->format('d M Y') : null,
+                        filled($data['until'] ?? null) ? 'Until '.\Carbon\Carbon::parse($data['until'])->format('d M Y') : null,
+                    ])),
                 SelectFilter::make('type')->options(Payment::TYPES),
                 SelectFilter::make('method')->options(Payment::METHODS),
                 SelectFilter::make('shop')->relationship('shop', 'name')->visible(fn () => auth()->user()->isOwner()),
