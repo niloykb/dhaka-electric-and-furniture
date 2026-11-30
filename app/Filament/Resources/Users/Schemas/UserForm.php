@@ -29,6 +29,14 @@ class UserForm
                     ->multiple()
                     ->preload()
                     ->required(),
+                // Extra permissions for this one employee only, on top of the role ("within assigned permissions").
+                Select::make('permissions')
+                    ->label('Extra permissions')
+                    ->relationship('permissions', 'name')
+                    ->multiple()
+                    ->preload()
+                    ->searchable()
+                    ->helperText('e.g. Create:Product, Update:Product. Leave empty for the default employee permissions.'),
                 Select::make('shop_id')
                     ->label('Assigned shop')
                     ->relationship('shop', 'name')

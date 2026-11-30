@@ -2,23 +2,47 @@
 
 namespace Database\Seeders;
 
+use App\Models\Product;
 use App\Models\Shop;
+use App\Models\Stock;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class DatabaseSeeder extends Seeder
 {
+    // Default permissions every employee gets. The owner can add more per employee or per role.
+    public const EMPLOYEE_PERMISSIONS = [
+        'ViewAny:Product', 'View:Product',
+        'ViewAny:Stock', 'View:Stock', 'Create:Stock', 'Update:Stock',
+    ];
+
     public function run(): void
     {
         Role::findOrCreate('owner', 'web');
-        Role::findOrCreate('employee', 'web');
+        $employeeRole = Role::findOrCreate('employee', 'web');
+        foreach (self::EMPLOYEE_PERMISSIONS as $permission) {
+            Permission::findOrCreate($permission, 'web');
+        }
+        $employeeRole->givePermissionTo(self::EMPLOYEE_PERMISSIONS);
 
         User::updateOrCreate(['email' => 'owner@dhaka.test'], [
             'name' => 'Owner',
             'password' => 'password',
             'discount_limit' => 0,
         ])->syncRoles('owner');
+
+        $products = collect([
+            ['name' => 'Walton Refrigerator 252L', 'sku' => 'EL-001', 'category' => 'electric', 'brand' => 'Walton', 'price' => 42000],
+            ['name' => 'Samsung 43" LED TV', 'sku' => 'EL-002', 'category' => 'electric', 'brand' => 'Samsung', 'price' => 48500],
+            ['name' => 'Vision Ceiling Fan 56"', 'sku' => 'EL-003', 'category' => 'electric', 'brand' => 'Vision', 'price' => 4200],
+            ['name' => 'Gree 1.5 Ton AC', 'sku' => 'EL-004', 'category' => 'electric', 'brand' => 'Gree', 'price' => 68000],
+            ['name' => 'Segun Wood Bed (King)', 'sku' => 'FU-001', 'category' => 'furniture', 'brand' => 'Hatil', 'price' => 55000],
+            ['name' => '3-Door Almirah', 'sku' => 'FU-002', 'category' => 'furniture', 'brand' => 'Otobi', 'price' => 32000],
+            ['name' => 'Dining Table (6 chairs)', 'sku' => 'FU-003', 'category' => 'furniture', 'brand' => 'Regal', 'price' => 38000],
+            ['name' => 'Office Chair', 'sku' => 'FU-004', 'category' => 'furniture', 'brand' => 'Otobi', 'price' => 7500],
+        ])->map(fn ($p) => Product::updateOrCreate(['sku' => $p['sku']], $p));
 
         foreach (['Shop 1', 'Shop 2', 'Shop 3'] as $i => $shopName) {
             $shop = Shop::firstOrCreate(['name' => $shopName], ['address' => 'Dhaka']);
@@ -31,6 +55,13 @@ class DatabaseSeeder extends Seeder
                     'shop_id' => $shop->id,
                     'discount_limit' => 500,
                 ])->syncRoles('employee');
+            }
+
+            foreach ($products as $product) {
+                Stock::updateOrCreate(
+                    ['shop_id' => $shop->id, 'product_id' => $product->id],
+                    ['quantity' => rand(0, 15)],
+                );
             }
         }
     }
