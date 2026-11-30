@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\EmiPlan;
 use App\Models\Product;
 use App\Models\Shop;
 use App\Models\Stock;
@@ -18,6 +19,8 @@ class DatabaseSeeder extends Seeder
         'ViewAny:Stock', 'View:Stock', 'Create:Stock', 'Update:Stock',
         'ViewAny:Sale', 'View:Sale', 'Create:Sale',
         'ViewAny:Customer', 'View:Customer', 'Create:Customer', 'Update:Customer',
+        'ViewAny:Payment', 'View:Payment', 'Create:Payment', // record EMI payments
+        // Not given by default: 'ManageDue:Sale' (partial/due payments) — the owner grants it per employee.
     ];
 
     public function run(): void
@@ -34,6 +37,16 @@ class DatabaseSeeder extends Seeder
             'password' => 'password',
             'discount_limit' => 0,
         ])->syncRoles('owner');
+
+        Permission::findOrCreate('ManageDue:Sale', 'web');
+
+        foreach ([
+            ['name' => '3 Months EMI', 'months' => 3, 'interest_rate' => 0, 'min_down_payment_percent' => 30],
+            ['name' => '6 Months EMI', 'months' => 6, 'interest_rate' => 5, 'min_down_payment_percent' => 20],
+            ['name' => '12 Months EMI', 'months' => 12, 'interest_rate' => 10, 'min_down_payment_percent' => 20],
+        ] as $plan) {
+            EmiPlan::updateOrCreate(['name' => $plan['name']], $plan);
+        }
 
         $products = collect([
             ['name' => 'Walton Refrigerator 252L', 'sku' => 'EL-001', 'category' => 'electric', 'brand' => 'Walton', 'price' => 42000],

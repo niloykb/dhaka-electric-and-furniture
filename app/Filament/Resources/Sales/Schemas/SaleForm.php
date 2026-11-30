@@ -2,9 +2,11 @@
 
 namespace App\Filament\Resources\Sales\Schemas;
 
+use App\Models\EmiPlan;
 use App\Models\Product;
 use App\Models\Shop;
 use App\Models\Stock;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -40,7 +42,7 @@ class SaleForm
                         TextInput::make('phone')->tel()->required()->unique('customers', 'phone'),
                         TextInput::make('address'),
                     ])
-                    ->helperText('Optional for cash sales.'),
+                    ->helperText('Required for EMI or when leaving a due amount.'),
                 Repeater::make('items')
                     ->label('Products')
                     ->schema([
@@ -70,14 +72,33 @@ class SaleForm
                     ->helperText(fn () => auth()->user()->isOwner()
                         ? null
                         : 'Your limit: ৳'.number_format(auth()->user()->discount_limit).'. A bigger discount is sent to the owner for approval.'),
+                Radio::make('payment_type')
+                    ->label('Payment')
+                    ->options(['cash' => 'Cash', 'emi' => 'EMI (instalments)'])
+                    ->default('cash')
+                    ->inline()
+                    ->live(),
+                Select::make('emi_plan_id')
+                    ->label('EMI plan')
+                    ->options(fn () => EmiPlan::where('is_active', true)->get()->mapWithKeys(fn (EmiPlan $p) => [$p->id => $p->label()]))
+                    ->required()
+                    ->live()
+                    ->visible(fn (Get $get) => $get('payment_type') === 'emi'),
+                TextInput::make('upfront_amount')
+                    ->label(fn (Get $get) => $get('payment_type') === 'emi' ? 'Down payment (BDT)' : 'Paying now (BDT)')
+                    ->numeric()
+                    ->minValue(0)
+                    ->prefix('৳')
+                    ->live(onBlur: true)
+                    ->required(fn (Get $get) => $get('payment_type') === 'emi')
+                    ->visible(fn (Get $get) => $get('payment_type') === 'emi' || auth()->user()->can('ManageDue:Sale'))
+                    ->helperText(fn (Get $get) => $get('payment_type') === 'emi'
+                        ? (($plan = EmiPlan::find($get('emi_plan_id'))) ? 'Minimum: ৳'.number_format($plan->minDownPayment(self::price($get)), 2) : null)
+                        : 'Leave empty for full payment. The rest is recorded as due.'),
                 TextEntry::make('summary')
                     ->label('Total')
-                    ->state(function (Get $get) {
-                        $subtotal = self::subtotal($get('items') ?? []);
-                        $total = max(0, $subtotal - (float) $get('discount'));
-
-                        return '৳'.number_format($subtotal, 2).' − ৳'.number_format((float) $get('discount'), 2).' = ৳'.number_format($total, 2);
-                    })
+                    ->columnSpanFull()
+                    ->state(fn (Get $get) => self::summary($get))
                     ->size('lg')
                     ->weight('bold'),
                 Textarea::make('note')->columnSpanFull(),
@@ -99,6 +120,27 @@ class SaleForm
             ->get()
             ->mapWithKeys(fn (Stock $s) => [$s->product_id => "{$s->product->name} — ৳".number_format($s->product->price)." ({$s->quantity} in stock)"])
             ->all();
+    }
+
+    public static function price(Get $get): float
+    {
+        return max(0, self::subtotal($get('items') ?? []) - (float) $get('discount'));
+    }
+
+    public static function summary(Get $get): string
+    {
+        $price = self::price($get);
+        $text = '৳'.number_format(self::subtotal($get('items') ?? []), 2).' − ৳'.number_format((float) $get('discount'), 2).' = ৳'.number_format($price, 2);
+        $plan = $get('payment_type') === 'emi' ? EmiPlan::find($get('emi_plan_id')) : null;
+
+        if ($plan) {
+            $terms = $plan->terms($price, (float) $get('upfront_amount'));
+            $text .= ' | EMI: + ৳'.number_format($terms['interest'], 2).' interest → '.$plan->months.' × ৳'.number_format($terms['monthly'], 2).' per month';
+        } elseif (filled($get('upfront_amount')) && (float) $get('upfront_amount') < $price) {
+            $text .= ' | Due: ৳'.number_format($price - (float) $get('upfront_amount'), 2);
+        }
+
+        return $text;
     }
 
     public static function subtotal(array $items): float

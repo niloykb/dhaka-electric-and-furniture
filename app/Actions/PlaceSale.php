@@ -2,6 +2,7 @@
 
 namespace App\Actions;
 
+use App\Models\EmiPlan;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\User;
@@ -50,18 +51,50 @@ class PlaceSale
         }
 
         $needsApproval = ! $user->isOwner() && $discount > (float) $user->discount_limit;
-        $total = $subtotal - $discount;
+        $price = $subtotal - $discount;
+        $paymentType = ($data['payment_type'] ?? 'cash') === 'emi' ? 'emi' : 'cash';
+        $plan = null;
+        $interest = 0;
 
-        return DB::transaction(function () use ($data, $user, $shopId, $lines, $subtotal, $discount, $total, $needsApproval) {
+        if ($paymentType === 'emi') {
+            $plan = EmiPlan::where('is_active', true)->find($data['emi_plan_id'] ?? null)
+                ?? throw ValidationException::withMessages(['data.emi_plan_id' => 'Choose an EMI plan.']);
+            $upfront = (float) ($data['upfront_amount'] ?? 0);
+            $minDown = $plan->minDownPayment($price);
+
+            if ($upfront < $minDown || $upfront >= $price) {
+                throw ValidationException::withMessages(['data.upfront_amount' => 'Down payment must be at least ৳'.number_format($minDown, 2).' and less than ৳'.number_format($price, 2).'.']);
+            }
+
+            $interest = $plan->terms($price, $upfront)['interest'];
+        } else {
+            // Partial payment (leaving a due) is only for authorized users; everyone else pays in full.
+            $upfront = $user->can('ManageDue:Sale') && filled($data['upfront_amount'] ?? null) ? (float) $data['upfront_amount'] : $price;
+
+            if ($upfront < 0 || $upfront > $price) {
+                throw ValidationException::withMessages(['data.upfront_amount' => 'Paying now must be between 0 and ৳'.number_format($price, 2).'.']);
+            }
+        }
+
+        if (($paymentType === 'emi' || $upfront < $price) && empty($data['customer_id'])) {
+            throw ValidationException::withMessages(['data.customer_id' => 'A customer is required for EMI or due sales.']);
+        }
+
+        $total = $price + $interest;
+
+        return DB::transaction(function () use ($data, $user, $shopId, $lines, $subtotal, $discount, $interest, $total, $upfront, $paymentType, $plan, $needsApproval) {
             $sale = Sale::create([
                 'shop_id' => $shopId,
                 'user_id' => $user->id,
                 'customer_id' => $data['customer_id'] ?? null,
-                'payment_type' => 'cash',
+                'payment_type' => $paymentType,
+                'emi_plan_id' => $plan?->id,
                 'status' => 'pending',
                 'subtotal' => $subtotal,
                 'discount' => $discount,
+                'interest' => $interest,
                 'total' => $total,
+                'upfront_amount' => $upfront,
                 'paid' => 0,
                 'due' => $total,
                 'note' => $data['note'] ?? null,

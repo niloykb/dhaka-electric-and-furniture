@@ -11,6 +11,6 @@ class SaleSlipController extends Controller
     {
         abort_unless(auth()->user()->can('view', $sale), 403);
 
-        return view('sales.slip', ['sale' => $sale->load('items.product', 'shop', 'seller', 'customer')]);
+        return view('sales.slip', ['sale' => $sale->load('items.product', 'shop', 'seller', 'customer', 'emiPlan', 'installments')]);
     }
 }

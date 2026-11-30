@@ -43,10 +43,20 @@
     <table>
         <tr><td>Subtotal</td><td class="r">{{ number_format($sale->subtotal, 2) }}</td></tr>
         <tr><td>Discount</td><td class="r">-{{ number_format($sale->discount, 2) }}</td></tr>
+        @if ($sale->interest > 0)<tr><td>EMI interest</td><td class="r">{{ number_format($sale->interest, 2) }}</td></tr>@endif
         <tr class="b"><td>TOTAL (BDT)</td><td class="r">{{ number_format($sale->total, 2) }}</td></tr>
         <tr><td>Paid</td><td class="r">{{ number_format($sale->paid, 2) }}</td></tr>
         <tr><td>Due</td><td class="r">{{ number_format($sale->due, 2) }}</td></tr>
     </table>
+    @if ($sale->payment_type === 'emi' && $sale->installments->isNotEmpty())
+        <div class="line"></div>
+        <div class="b">EMI: {{ $sale->emiPlan->name }}</div>
+        <table>
+            @foreach ($sale->installments as $i)
+                <tr><td>#{{ $i->number }} {{ $i->due_date->format('d M Y') }}</td><td class="r">{{ number_format($i->amount, 2) }} {{ $i->status === 'paid' ? '✓' : '' }}</td></tr>
+            @endforeach
+        </table>
+    @endif
     <div class="line"></div>
     <div class="center">Thank you for shopping with us!</div>
     <button onclick="window.print()">Print</button>
