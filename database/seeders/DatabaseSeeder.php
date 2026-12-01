@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Coupon;
 use App\Models\EmiPlan;
 use App\Models\Product;
 use App\Models\Shop;
@@ -20,6 +21,7 @@ class DatabaseSeeder extends Seeder
         'ViewAny:Sale', 'View:Sale', 'Create:Sale',
         'ViewAny:Customer', 'View:Customer', 'Create:Customer', 'Update:Customer',
         'ViewAny:Payment', 'View:Payment', 'Create:Payment', // record EMI payments
+        'ViewAny:SaleReturn', 'View:SaleReturn', 'Create:SaleReturn', // request only — the owner approves
         // Not given by default: 'ManageDue:Sale' (partial/due payments) — the owner grants it per employee.
     ];
 
@@ -47,6 +49,9 @@ class DatabaseSeeder extends Seeder
         ] as $plan) {
             EmiPlan::updateOrCreate(['name' => $plan['name']], $plan);
         }
+
+        Coupon::updateOrCreate(['code' => 'WELCOME500'], ['type' => 'fixed', 'value' => 500, 'min_purchase' => 5000]);
+        Coupon::updateOrCreate(['code' => 'EID10'], ['type' => 'percent', 'value' => 10, 'max_discount' => 3000, 'min_purchase' => 10000, 'max_uses' => 50]);
 
         $products = collect([
             ['name' => 'Walton Refrigerator 252L', 'sku' => 'EL-001', 'category' => 'electric', 'brand' => 'Walton', 'price' => 42000],

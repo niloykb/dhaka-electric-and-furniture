@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Sales\Schemas;
 
+use App\Models\Coupon;
 use App\Models\EmiPlan;
 use App\Models\Product;
 use App\Models\Shop;
@@ -15,6 +16,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Validation\ValidationException;
 
 class SaleForm
 {
@@ -72,6 +74,11 @@ class SaleForm
                     ->helperText(fn () => auth()->user()->isOwner()
                         ? null
                         : 'Your limit: ৳'.number_format(auth()->user()->discount_limit).'. A bigger discount is sent to the owner for approval.'),
+                TextInput::make('coupon_code')
+                    ->label('Coupon code')
+                    ->live(onBlur: true)
+                    ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? strtoupper(trim($state)) : null)
+                    ->helperText(fn (Get $get): ?string => self::couponMessage($get)),
                 Radio::make('payment_type')
                     ->label('Payment')
                     ->options(['cash' => 'Cash', 'emi' => 'EMI (instalments)'])
@@ -124,13 +131,42 @@ class SaleForm
 
     public static function price(Get $get): float
     {
-        return max(0, self::subtotal($get('items') ?? []) - (float) $get('discount'));
+        $afterDiscount = max(0, self::subtotal($get('items') ?? []) - (float) $get('discount'));
+
+        return max(0, $afterDiscount - self::couponDiscount($get, $afterDiscount));
+    }
+
+    public static function couponDiscount(Get $get, float $amount): float
+    {
+        try {
+            return filled($get('coupon_code')) ? Coupon::findValid($get('coupon_code'), $amount)->discountFor($amount) : 0;
+        } catch (ValidationException) {
+            return 0;
+        }
+    }
+
+    public static function couponMessage(Get $get): ?string
+    {
+        if (blank($get('coupon_code'))) {
+            return null;
+        }
+
+        $amount = max(0, self::subtotal($get('items') ?? []) - (float) $get('discount'));
+
+        try {
+            return '✓ Coupon applied: −৳'.number_format(Coupon::findValid($get('coupon_code'), $amount)->discountFor($amount), 2);
+        } catch (ValidationException $exception) {
+            return '✗ '.collect($exception->errors())->flatten()->first();
+        }
     }
 
     public static function summary(Get $get): string
     {
         $price = self::price($get);
-        $text = '৳'.number_format(self::subtotal($get('items') ?? []), 2).' − ৳'.number_format((float) $get('discount'), 2).' = ৳'.number_format($price, 2);
+        $subtotal = self::subtotal($get('items') ?? []);
+        $coupon = self::couponDiscount($get, max(0, $subtotal - (float) $get('discount')));
+        $text = '৳'.number_format($subtotal, 2).' − ৳'.number_format((float) $get('discount'), 2)
+            .($coupon > 0 ? ' − coupon ৳'.number_format($coupon, 2) : '').' = ৳'.number_format($price, 2);
         $plan = $get('payment_type') === 'emi' ? EmiPlan::find($get('emi_plan_id')) : null;
 
         if ($plan) {

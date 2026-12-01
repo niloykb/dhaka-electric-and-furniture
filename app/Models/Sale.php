@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToShop;
+use App\Support\Notifier;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-#[Fillable(['invoice_no', 'shop_id', 'user_id', 'customer_id', 'payment_type', 'emi_plan_id', 'status', 'subtotal', 'discount', 'interest', 'total', 'upfront_amount', 'paid', 'due', 'note'])]
+#[Fillable(['invoice_no', 'shop_id', 'user_id', 'customer_id', 'payment_type', 'emi_plan_id', 'coupon_id', 'status', 'subtotal', 'discount', 'coupon_discount', 'interest', 'total', 'upfront_amount', 'paid', 'due', 'note'])]
 class Sale extends Model
 {
     use BelongsToShop;
@@ -20,7 +21,7 @@ class Sale extends Model
     protected function casts(): array
     {
         return [
-            'subtotal' => 'decimal:2', 'discount' => 'decimal:2', 'interest' => 'decimal:2', 'total' => 'decimal:2', 'upfront_amount' => 'decimal:2',
+            'subtotal' => 'decimal:2', 'discount' => 'decimal:2', 'coupon_discount' => 'decimal:2', 'interest' => 'decimal:2', 'total' => 'decimal:2', 'upfront_amount' => 'decimal:2',
             'paid' => 'decimal:2', 'due' => 'decimal:2',
         ];
     }
@@ -48,6 +49,59 @@ class Sale extends Model
     public function installments(): HasMany
     {
         return $this->hasMany(EmiInstallment::class)->orderBy('number');
+    }
+
+    public function coupon(): BelongsTo
+    {
+        return $this->belongsTo(Coupon::class);
+    }
+
+    public function returns(): HasMany
+    {
+        return $this->hasMany(SaleReturn::class);
+    }
+
+    /** Price actually charged per unit after discount and coupon, used for refunds. */
+    public function effectiveUnitPrice(SaleItem $item): float
+    {
+        $ratio = (float) $this->subtotal > 0 ? 1 - ((float) $this->discount + (float) $this->coupon_discount) / (float) $this->subtotal : 1;
+
+        return round($item->unit_price * $ratio, 2);
+    }
+
+    /** Units of a sale item not yet returned (pending requests count as reserved). */
+    public function returnableQuantity(SaleItem $item): int
+    {
+        $taken = SaleReturnItem::where('sale_item_id', $item->id)
+            ->where('direction', 'in')
+            ->whereHas('saleReturn', fn ($query) => $query->whereIn('status', ['pending', 'approved']))
+            ->sum('quantity');
+
+        return max(0, $item->quantity - (int) $taken);
+    }
+
+    /** Owner approves a sale whose discount was above the seller's limit. */
+    public function approve(User $owner): void
+    {
+        if ($this->status !== 'pending') {
+            throw ValidationException::withMessages(['status' => 'Only pending sales can be approved.']);
+        }
+
+        $this->complete();
+        Notifier::notify($this->seller, "Sale {$this->invoice_no} approved", 'The discount was approved by '.$owner->name.'. Stock has been updated.', 'success', $this);
+    }
+
+    public function reject(User $owner, ?string $reason = null): void
+    {
+        if ($this->status !== 'pending') {
+            throw ValidationException::withMessages(['status' => 'Only pending sales can be rejected.']);
+        }
+
+        DB::transaction(function () use ($reason) {
+            $this->update(['status' => 'rejected', 'note' => trim($this->note."\nRejected: ".$reason)]);
+            $this->coupon?->decrement('used_count');
+        });
+        Notifier::notify($this->seller, "Sale {$this->invoice_no} rejected", $reason ?: 'The discount was not approved.', 'danger', $this);
     }
 
     public function payments(): HasMany

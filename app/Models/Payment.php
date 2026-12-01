@@ -12,7 +12,7 @@ class Payment extends Model
 {
     use BelongsToShop;
 
-    public const TYPES = ['sale' => 'Sale', 'down_payment' => 'EMI down payment', 'installment' => 'EMI instalment', 'due' => 'Due collection'];
+    public const TYPES = ['sale' => 'Sale', 'down_payment' => 'EMI down payment', 'installment' => 'EMI instalment', 'due' => 'Due collection', 'exchange' => 'Exchange difference', 'refund' => 'Refund'];
 
     public const METHODS = ['cash' => 'Cash', 'bkash' => 'bKash', 'nagad' => 'Nagad', 'card' => 'Card', 'bank' => 'Bank'];
 

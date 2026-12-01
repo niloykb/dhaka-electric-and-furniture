@@ -43,6 +43,7 @@
     <table>
         <tr><td>Subtotal</td><td class="r">{{ number_format($sale->subtotal, 2) }}</td></tr>
         <tr><td>Discount</td><td class="r">-{{ number_format($sale->discount, 2) }}</td></tr>
+        @if ($sale->coupon_discount > 0)<tr><td>Coupon {{ $sale->coupon?->code }}</td><td class="r">-{{ number_format($sale->coupon_discount, 2) }}</td></tr>@endif
         @if ($sale->interest > 0)<tr><td>EMI interest</td><td class="r">{{ number_format($sale->interest, 2) }}</td></tr>@endif
         <tr class="b"><td>TOTAL (BDT)</td><td class="r">{{ number_format($sale->total, 2) }}</td></tr>
         <tr><td>Paid</td><td class="r">{{ number_format($sale->paid, 2) }}</td></tr>

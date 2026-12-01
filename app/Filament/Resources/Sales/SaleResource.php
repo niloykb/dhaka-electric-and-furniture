@@ -21,6 +21,23 @@ class SaleResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingCart;
 
+    public static function getNavigationBadge(): ?string
+    {
+        $pending = auth()->user()?->isOwner() ? Sale::where('status', 'pending')->count() : 0;
+
+        return $pending ? (string) $pending : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'warning';
+    }
+
+    public static function getNavigationBadgeTooltip(): ?string
+    {
+        return 'Sales waiting for discount approval';
+    }
+
     public static function form(Schema $schema): Schema
     {
         return SaleForm::configure($schema);

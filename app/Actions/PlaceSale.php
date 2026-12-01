@@ -2,10 +2,12 @@
 
 namespace App\Actions;
 
+use App\Models\Coupon;
 use App\Models\EmiPlan;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\User;
+use App\Support\Notifier;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -51,7 +53,10 @@ class PlaceSale
         }
 
         $needsApproval = ! $user->isOwner() && $discount > (float) $user->discount_limit;
-        $price = $subtotal - $discount;
+        // Coupons are set by the owner, so they never count against the seller's discount limit.
+        $coupon = filled($data['coupon_code'] ?? null) ? Coupon::findValid($data['coupon_code'], $subtotal - $discount) : null;
+        $couponDiscount = $coupon?->discountFor($subtotal - $discount) ?? 0;
+        $price = $subtotal - $discount - $couponDiscount;
         $paymentType = ($data['payment_type'] ?? 'cash') === 'emi' ? 'emi' : 'cash';
         $plan = null;
         $interest = 0;
@@ -82,16 +87,18 @@ class PlaceSale
 
         $total = $price + $interest;
 
-        return DB::transaction(function () use ($data, $user, $shopId, $lines, $subtotal, $discount, $interest, $total, $upfront, $paymentType, $plan, $needsApproval) {
+        return DB::transaction(function () use ($data, $user, $shopId, $lines, $subtotal, $discount, $coupon, $couponDiscount, $interest, $total, $upfront, $paymentType, $plan, $needsApproval) {
             $sale = Sale::create([
                 'shop_id' => $shopId,
                 'user_id' => $user->id,
                 'customer_id' => $data['customer_id'] ?? null,
                 'payment_type' => $paymentType,
                 'emi_plan_id' => $plan?->id,
+                'coupon_id' => $coupon?->id,
                 'status' => 'pending',
                 'subtotal' => $subtotal,
                 'discount' => $discount,
+                'coupon_discount' => $couponDiscount,
                 'interest' => $interest,
                 'total' => $total,
                 'upfront_amount' => $upfront,
@@ -102,7 +109,15 @@ class PlaceSale
             $sale->update(['invoice_no' => sprintf('INV-%s-%05d', now()->format('ymd'), $sale->id)]);
             $sale->items()->createMany($lines);
 
-            if (! $needsApproval) {
+            $coupon?->increment('used_count');
+
+            if ($needsApproval) {
+                Notifier::notifyOwners(
+                    "Discount approval needed: {$sale->invoice_no}",
+                    "{$user->name} gave a ৳".number_format($discount, 2).' discount (limit ৳'.number_format($user->discount_limit, 2).').',
+                    $sale,
+                );
+            } else {
                 $sale->complete(); // checks and deducts stock
             }
 
